@@ -37,6 +37,12 @@ const meetingSchema = {
     isActive: { type: 'boolean' },
     buffer: { type: 'integer', description: 'Minutes enforced between bookings' },
     minNotice: { type: 'integer', description: 'Minimum minutes of notice before a slot' },
+    supportUntil: {
+      type: 'integer',
+      description:
+        'Minutes since midnight (meeting timezone) on/after which secretariat and AV ' +
+        'teams are unavailable for technical difficulties. 0 = no cutoff.'
+    },
     createdAt: { type: 'string', format: 'date-time' },
     updatedAt: { type: 'string', format: 'date-time' }
   }

@@ -25,6 +25,7 @@ export default async function meetingsRoutes(fastify) {
           isActive: meetings.isActive,
           buffer: meetings.buffer,
           minNotice: meetings.minNotice,
+          supportUntil: meetings.supportUntil,
           createdAt: meetings.createdAt,
           updatedAt: meetings.updatedAt,
           roomCount: sql`(SELECT COUNT(*) FROM rooms WHERE rooms.meeting_id = meetings.id)`.mapWith(
@@ -60,7 +61,8 @@ export default async function meetingsRoutes(fastify) {
         endDate,
         allowRequestsFrom,
         buffer,
-        minNotice
+        minNotice,
+        supportUntil
       } = request.body
 
       if (!num || !city || !country || !venue || !timezone || !startDate || !endDate) {
@@ -81,7 +83,8 @@ export default async function meetingsRoutes(fastify) {
           endDate,
           allowRequestsFrom: allowRequestsFrom ? new Date(allowRequestsFrom) : null,
           buffer: buffer ?? 15,
-          minNotice: minNotice ?? 60
+          minNotice: minNotice ?? 60,
+          supportUntil: supportUntil ?? 1080
         })
         .returning()
 
@@ -139,7 +142,8 @@ export default async function meetingsRoutes(fastify) {
         endDate,
         allowRequestsFrom,
         buffer,
-        minNotice
+        minNotice,
+        supportUntil
       } = request.body
 
       const updateData = {
@@ -175,6 +179,9 @@ export default async function meetingsRoutes(fastify) {
       }
       if (minNotice !== undefined) {
         updateData.minNotice = minNotice
+      }
+      if (supportUntil !== undefined) {
+        updateData.supportUntil = supportUntil ?? 0
       }
 
       const [updated] = await db

@@ -225,11 +225,31 @@
             </div>
           </div>
         </div>
+        <div>
+          <label class="form-label">
+            Support hours end
+          </label>
+          <input
+            v-model="form.supportUntil"
+            type="text"
+            inputmode="numeric"
+            maxlength="5"
+            placeholder="HH:MM"
+            class="form-input font-mono w-24"
+            :class="supportUntilError ? '!border-bad' : ''" />
+          <div v-if="supportUntilError" class="text-[11.5px] text-bad mt-1.5">
+            {{ supportUntilError }}
+          </div>
+          <div v-else class="text-[11.5px] text-text-faint mt-1.5">
+            In the meeting's time zone. From this time on, secretariat and AV teams are unavailable
+            for technical difficulties. Use 00:00 for no cutoff.
+          </div>
+        </div>
       </div>
       <template #footer>
         <div class="flex justify-end gap-2 px-6 py-4 border-t border-border">
           <button class="btn-secondary" @click="modalOpen = false">Cancel</button>
-          <button class="btn-primary" :disabled="saving || !!bufferError" @click="save">
+          <button class="btn-primary" :disabled="saving || !!bufferError || !!supportUntilError" @click="save">
             {{ saving ? 'Saving…' : editing ? 'Save changes' : 'Add meeting' }}
           </button>
         </div>
@@ -285,7 +305,25 @@ const form = reactive({
   subOpenDate: '',
   subOpenTime: '09:00',
   buffer: 15,
-  minNotice: 120
+  minNotice: 120,
+  supportUntil: '18:00'
+})
+
+// Support cutoff is entered as HH:MM and stored as minutes since midnight in
+// the meeting's time zone. 00:00 disables it.
+function minutesToHHMM(m: number) {
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+function parseHHMM(v: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(v.trim())
+  if (!match) return null
+  const h = Number(match[1])
+  const min = Number(match[2])
+  if (h > 23 || min > 59) return null
+  return h * 60 + min
+}
+const supportUntilError = computed(() => {
+  return parseHHMM(form.supportUntil) === null ? 'Enter a time as HH:MM (24-hour).' : ''
 })
 
 // The inter-meeting buffer must be a non-negative multiple of 15 minutes
@@ -402,7 +440,8 @@ function openAdd() {
     subOpenDate: '',
     subOpenTime: '09:00',
     buffer: 15,
-    minNotice: 120
+    minNotice: 120,
+    supportUntil: '18:00'
   })
   modalOpen.value = true
 }
@@ -433,7 +472,8 @@ function openEdit(m: any) {
     subOpenDate,
     subOpenTime,
     buffer: m.buffer ?? 15,
-    minNotice: m.minNotice ?? 120
+    minNotice: m.minNotice ?? 120,
+    supportUntil: minutesToHHMM(m.supportUntil ?? 0)
   })
   modalOpen.value = true
 }
@@ -441,6 +481,10 @@ function openEdit(m: any) {
 async function save() {
   if (bufferError.value) {
     toast.show(bufferError.value, 'bad')
+    return
+  }
+  if (supportUntilError.value) {
+    toast.show(supportUntilError.value, 'bad')
     return
   }
   saving.value = true
@@ -460,8 +504,9 @@ async function save() {
         allowRequestsFrom = null
       }
     }
-    const { subOpenDate: _d, subOpenTime: _t, ...rest } = form
-    const body = { ...rest, allowRequestsFrom }
+    const { subOpenDate: _d, subOpenTime: _t, supportUntil: supportUntilStr, ...rest } = form
+    const supportUntil = parseHHMM(supportUntilStr)
+    const body = { ...rest, allowRequestsFrom, supportUntil }
     if (editing.value) {
       await useApiFetch(`/meetings/${editing.value.id}`, { method: 'PUT', body })
       toast.show('Meeting updated', 'ok')

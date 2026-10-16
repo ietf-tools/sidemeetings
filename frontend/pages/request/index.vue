@@ -178,8 +178,14 @@
                 v-for="slot in getAvailableSlots(day)"
                 :key="slot.value"
                 class="w-full px-2.5 py-2 rounded-lg text-[12.5px] font-semibold font-mono bg-s2 text-text border border-border-strong flex items-center justify-center gap-2 transition-colors hover:bg-accent-weak hover:border-accent"
-                @click="selectSlot(day, slot)">
-                <span class="w-[7px] h-[7px] rounded-full bg-ok flex-shrink-0"></span>
+                @click="selectSlot(day, slot)"
+                @mouseenter="hoveredNoSupport = slot.noSupport"
+                @mouseleave="hoveredNoSupport = false"
+                @focus="hoveredNoSupport = slot.noSupport"
+                @blur="hoveredNoSupport = false">
+                <span
+                  class="w-[7px] h-[7px] rounded-full flex-shrink-0"
+                  :class="slot.noSupport ? 'bg-warn' : 'bg-ok'"></span>
                 {{ slot.label }}–{{ minutesToTime(slot.value + duration) }}
               </button>
             </div>
@@ -200,7 +206,8 @@
 
     <!-- Selected slot banner -->
     <div
-      class="flex items-center gap-3.5 px-[18px] py-[15px] rounded-[13px] bg-accent-weak mb-5 border"
+      class="flex items-center gap-3.5 px-[18px] py-[15px] rounded-[13px] bg-accent-weak border"
+      :class="selectedNoSupport ? 'mb-2.5' : 'mb-5'"
       style="border-color: color-mix(in srgb, var(--accent) 40%, transparent)">
       <div class="w-10 h-10 rounded-[10px] flex-shrink-0 bg-accent text-accent-text flex items-center justify-center">
         <Calendar class="w-5 h-5" />
@@ -219,6 +226,15 @@
           {{ selectedRoom?.name }}
         </div>
       </div>
+    </div>
+
+    <!-- Selected slot starts on/after the meeting's support cutoff -->
+    <div
+      v-if="selectedNoSupport"
+      class="flex items-center gap-2.5 px-[18px] py-2.5 rounded-[11px] mb-5 text-[12.5px] font-semibold text-warn border border-warn/30"
+      style="background: color-mix(in srgb, var(--warn) 14%, transparent)">
+      <TriangleAlert class="w-4 h-4 flex-shrink-0" />
+      Secretariat and AV teams will be unavailable after {{ minutesToTime(activeMeeting?.supportUntil ?? 0) }} for support with technical difficulties.
     </div>
 
     <div class="card p-6 flex flex-col gap-[18px] !rounded-2xl">
@@ -423,10 +439,27 @@
       Cancel and return to side meetings
     </NuxtLink>
   </div>
+
+  <!-- Shown while hovering a slot starting on/after the meeting's support cutoff -->
+  <Teleport to="body">
+    <Transition
+      enter-from-class="opacity-0 translate-y-2"
+      leave-to-class="opacity-0 translate-y-2"
+      enter-active-class="transition duration-150"
+      leave-active-class="transition duration-150">
+      <div
+        v-if="step === 2 && hoveredNoSupport"
+        role="status"
+        class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-32px)] flex items-center gap-2 px-4 py-2.5 rounded-lg text-[12.5px] font-semibold text-warn border border-warn/30 bg-surface shadow-lg pointer-events-none">
+        <span class="w-[7px] h-[7px] rounded-full bg-warn flex-shrink-0"></span>
+        Secretariat and AV teams will be unavailable after {{ minutesToTime(activeMeeting?.supportUntil ?? 0) }} for support with technical difficulties.
+      </div>
+    </Transition>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { Check, Users, Clock, ArrowRight, ChevronLeft, Calendar, X, Eye, RotateCcw } from '@lucide/vue'
+import { Check, Users, Clock, ArrowRight, ChevronLeft, Calendar, X, Eye, RotateCcw, TriangleAlert } from '@lucide/vue'
 
 definePageMeta({ layout: 'request', middleware: ['auth'] })
 
@@ -474,6 +507,8 @@ const selectedRoom = ref<any>(null)
 const selectedDay = ref<any>(null)
 const selectedStartsAt = ref(0)
 const duration = ref(60)
+// Whether the pointer is over a slot starting on/after the support cutoff
+const hoveredNoSupport = ref(false)
 
 const newCoName = ref('')
 const newCoEmail = ref('')
@@ -515,11 +550,19 @@ const canSubmit = computed(() =>
   details.title.trim() && details.description.trim() && details.agreed
 )
 
+// Slot starts on/after the meeting's support cutoff (0 = no cutoff)
+function isNoSupport(startMinutes: number) {
+  const cutoff = activeMeeting.value?.supportUntil
+  return !!cutoff && startMinutes >= cutoff
+}
+const selectedNoSupport = computed(() => isNoSupport(selectedStartsAt.value))
+
 function getAvailableSlots(day: { offset: number }) {
   return (slots.value[day.offset] || []).map((m: number) => ({
     value: m,
     label: minutesToTime(m),
     available: true,
+    noSupport: isNoSupport(m),
   }))
 }
 

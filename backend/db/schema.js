@@ -45,6 +45,9 @@ export const meetings = pgTable('meetings', {
   isActive: boolean('is_active').notNull().default(false),
   buffer: integer('buffer').notNull().default(15), // minutes between bookings
   minNotice: integer('min_notice').notNull().default(60), // minutes before slot
+  // Time of day (minutes since midnight, meeting timezone) on/after which the
+  // secretariat and AV teams are unavailable for technical help. 0 = no cutoff.
+  supportUntil: integer('support_until').notNull().default(1080), // 18:00
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow()
 })
