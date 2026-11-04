@@ -48,6 +48,8 @@ export const meetings = pgTable('meetings', {
   // Time of day (minutes since midnight, meeting timezone) on/after which the
   // secretariat and AV teams are unavailable for technical help. 0 = no cutoff.
   supportUntil: integer('support_until').notNull().default(1080), // 18:00
+  // Minimum number of words required in a side meeting description. 0 = no minimum.
+  minDescriptionWords: integer('min_description_words').notNull().default(10),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow()
 })

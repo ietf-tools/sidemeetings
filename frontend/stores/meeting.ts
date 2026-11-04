@@ -12,6 +12,7 @@ interface Meeting {
   allowRequestsFrom: string | null
   buffer: number
   minNotice: number
+  minDescriptionWords: number
   isActive: boolean
   roomCount?: number
   bookingCount?: number

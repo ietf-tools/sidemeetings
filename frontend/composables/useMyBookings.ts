@@ -32,6 +32,7 @@ interface MyMeeting {
   endDate: string
   allowRequestsFrom: string | null
   isActive: boolean
+  minDescriptionWords: number
 }
 
 /**

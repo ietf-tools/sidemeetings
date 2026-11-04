@@ -245,11 +245,29 @@
             for technical difficulties. Use 00:00 for no cutoff.
           </div>
         </div>
+        <div>
+          <label class="form-label">Minimum description length</label>
+          <div class="relative flex items-center w-32">
+            <input
+              v-model.number="form.minDescriptionWords"
+              type="text"
+              inputmode="numeric"
+              class="form-input font-mono pr-14"
+              :class="minDescriptionWordsError ? '!border-bad' : ''" />
+            <span class="absolute right-3 text-xs text-text-faint pointer-events-none">words</span>
+          </div>
+          <div v-if="minDescriptionWordsError" class="text-[11.5px] text-bad mt-1.5">
+            {{ minDescriptionWordsError }}
+          </div>
+          <div v-else class="text-[11.5px] text-text-faint mt-1.5">
+            Fewest words a side meeting description must contain. Use 0 for no minimum.
+          </div>
+        </div>
       </div>
       <template #footer>
         <div class="flex justify-end gap-2 px-6 py-4 border-t border-border">
           <button class="btn-secondary" @click="modalOpen = false">Cancel</button>
-          <button class="btn-primary" :disabled="saving || !!bufferError || !!supportUntilError" @click="save">
+          <button class="btn-primary" :disabled="saving || !!bufferError || !!supportUntilError || !!minDescriptionWordsError" @click="save">
             {{ saving ? 'Saving…' : editing ? 'Save changes' : 'Add meeting' }}
           </button>
         </div>
@@ -306,7 +324,8 @@ const form = reactive({
   subOpenTime: '09:00',
   buffer: 15,
   minNotice: 120,
-  supportUntil: '18:00'
+  supportUntil: '18:00',
+  minDescriptionWords: 10 as number | string
 })
 
 // Support cutoff is entered as HH:MM and stored as minutes since midnight in
@@ -324,6 +343,11 @@ function parseHHMM(v: string): number | null {
 }
 const supportUntilError = computed(() => {
   return parseHHMM(form.supportUntil) === null ? 'Enter a time as HH:MM (24-hour).' : ''
+})
+
+const minDescriptionWordsError = computed(() => {
+  const v = form.minDescriptionWords
+  return Number.isInteger(v) && (v as number) >= 0 ? '' : 'Enter a whole number of words (0 or more).'
 })
 
 // The inter-meeting buffer must be a non-negative multiple of 15 minutes
@@ -441,7 +465,8 @@ function openAdd() {
     subOpenTime: '09:00',
     buffer: 15,
     minNotice: 120,
-    supportUntil: '18:00'
+    supportUntil: '18:00',
+    minDescriptionWords: 10
   })
   modalOpen.value = true
 }
@@ -473,7 +498,8 @@ function openEdit(m: any) {
     subOpenTime,
     buffer: m.buffer ?? 15,
     minNotice: m.minNotice ?? 120,
-    supportUntil: minutesToHHMM(m.supportUntil ?? 0)
+    supportUntil: minutesToHHMM(m.supportUntil ?? 0),
+    minDescriptionWords: m.minDescriptionWords ?? 0
   })
   modalOpen.value = true
 }
@@ -485,6 +511,10 @@ async function save() {
   }
   if (supportUntilError.value) {
     toast.show(supportUntilError.value, 'bad')
+    return
+  }
+  if (minDescriptionWordsError.value) {
+    toast.show(minDescriptionWordsError.value, 'bad')
     return
   }
   saving.value = true

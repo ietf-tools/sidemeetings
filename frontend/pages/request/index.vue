@@ -268,11 +268,16 @@
           placeholder="What is this side meeting about?"
           required
           @input="autoGrowDesc"></textarea>
+        <div
+          class="text-[11.5px] mt-1.5 text-right"
+          :class="descriptionTooShort && details.description.trim() ? 'text-bad' : 'text-text-faint'">
+          {{ descriptionWords }} {{ descriptionWords === 1 ? 'word' : 'words' }}<template v-if="minDescriptionWords"> · minimum {{ minDescriptionWords }}</template>
+        </div>
       </div>
 
       <!-- Meeting type -->
       <div>
-        <label class="form-label">Meeting type</label>
+        <label class="form-label">Meeting type <span class="text-bad">*</span></label>
         <div class="flex gap-2.5">
           <button
             class="flex-1 px-4 py-3 rounded-lg border text-[13.5px] font-bold transition-colors"
@@ -292,7 +297,7 @@
       <!-- Areas -->
       <div v-if="!details.isIrtf">
         <label class="form-label">
-          IETF area(s) <span class="text-text-faint font-normal">· optional · select one or more</span>
+          IETF area(s) <span class="text-bad">*</span> <span class="text-text-faint font-normal">· select one or more</span>
         </label>
         <AdminAreaChips v-model="details.areas" />
       </div>
@@ -365,7 +370,7 @@
         </button>
       </div>
       <div v-if="!canSubmit" class="text-xs text-text-faint -mt-2 text-right">
-        Fill in the title and description and accept the agreement to submit.
+        Fill in the title and description<template v-if="minDescriptionWords"> (at least {{ minDescriptionWords }} words)</template>, select at least one IETF area (or choose IRTF side meeting), and accept the agreement to submit.
       </div>
     </div>
   </div>
@@ -546,8 +551,16 @@ const meetingDays = computed(() => {
   })
 })
 
+const descriptionWords = computed(() => countWords(details.description))
+const minDescriptionWords = computed<number>(() => activeMeeting.value?.minDescriptionWords ?? 0)
+const descriptionTooShort = computed(() => descriptionWords.value < minDescriptionWords.value)
+
 const canSubmit = computed(() =>
-  details.title.trim() && details.description.trim() && details.agreed
+  details.title.trim() &&
+  details.description.trim() &&
+  !descriptionTooShort.value &&
+  (details.isIrtf || details.areas.length > 0) &&
+  details.agreed
 )
 
 // Slot starts on/after the meeting's support cutoff (0 = no cutoff)

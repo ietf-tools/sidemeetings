@@ -43,6 +43,10 @@ const meetingSchema = {
         'Minutes since midnight (meeting timezone) on/after which secretariat and AV ' +
         'teams are unavailable for technical difficulties. 0 = no cutoff.'
     },
+    minDescriptionWords: {
+      type: 'integer',
+      description: 'Minimum number of words required in a side meeting description. 0 = no minimum.'
+    },
     createdAt: { type: 'string', format: 'date-time' },
     updatedAt: { type: 'string', format: 'date-time' }
   }

@@ -10,6 +10,19 @@ import {
   sendBookingCancelled,
   sendCancellationApproverNotification
 } from '../lib/email.js'
+import { countWords } from '../lib/words.js'
+
+/**
+ * Error message when a description is shorter than the meeting's minimum word
+ * count, or null when it's long enough (or the meeting sets no minimum).
+ * @param {string | null | undefined} description
+ * @param {number} minWords
+ * @returns {string | null}
+ */
+function descriptionTooShort(description, minWords) {
+  if (!minWords || countWords(description) >= minWords) return null
+  return `The description must be at least ${minWords} words long`
+}
 
 /**
  * Load everything the email templates need for a booking: the booking itself
@@ -281,6 +294,9 @@ export default async function bookingsRoutes(fastify) {
       if (!roomId || !startsAt || !duration || !title) {
         return reply.badRequest('Missing required fields: roomId, startsAt, duration, title')
       }
+      if (!isIrtf && (!Array.isArray(areas) || areas.length === 0)) {
+        return reply.badRequest('Select at least one IETF area, or mark the request as an IRTF side meeting')
+      }
 
       // Verify the meeting exists.
       const [meeting] = await db.select().from(meetings).where(eq(meetings.id, meetingId)).limit(1)
@@ -292,6 +308,11 @@ export default async function bookingsRoutes(fastify) {
       // Enforce the submission window. Admins may submit outside it.
       if (!request.session.isAdmin && !withinSubmissionWindow(meeting)) {
         return reply.forbidden('Side meeting requests are not currently open for this meeting')
+      }
+
+      const tooShort = descriptionTooShort(description, meeting.minDescriptionWords)
+      if (tooShort) {
+        return reply.badRequest(tooShort)
       }
 
       // Verify the room exists and belongs to this meeting.
@@ -609,7 +630,9 @@ export default async function bookingsRoutes(fastify) {
         // Lets the /manage header apply the same submission-window rules as the
         // public homepage.
         allowRequestsFrom: meetings.allowRequestsFrom,
-        isActive: meetings.isActive
+        isActive: meetings.isActive,
+        // Lets the description editor enforce the same minimum as the server.
+        minDescriptionWords: meetings.minDescriptionWords
       }
 
       const [meeting] = await db
@@ -973,9 +996,11 @@ export default async function bookingsRoutes(fastify) {
           state: bookings.state,
           organizerId: bookings.organizerId,
           description: bookings.description,
-          startsAt: bookings.startsAt
+          startsAt: bookings.startsAt,
+          minDescriptionWords: meetings.minDescriptionWords
         })
         .from(bookings)
+        .innerJoin(meetings, eq(bookings.meetingId, meetings.id))
         .where(eq(bookings.id, id))
         .limit(1)
 
@@ -999,6 +1024,17 @@ export default async function bookingsRoutes(fastify) {
       }
 
       const next = description.trim()
+
+      // Re-submitting the live description (withdrawing a staged change) is
+      // always allowed, even if it predates the meeting's minimum.
+      const isWithdrawal =
+        existing.state === 'confirmed' && next === (existing.description ?? '').trim()
+      if (!isAdmin && !isWithdrawal) {
+        const tooShort = descriptionTooShort(next, existing.minDescriptionWords)
+        if (tooShort) {
+          return reply.badRequest(tooShort)
+        }
+      }
 
       // Still awaiting the initial decision: apply the edit directly, no
       // separate review step (and no extra approver email — the request is

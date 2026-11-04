@@ -202,6 +202,11 @@
             style="max-height: 320px; min-height: 120px"
             placeholder="What will this meeting cover?"
             @input="autoGrow"></textarea>
+          <div
+            class="text-[11.5px] mt-1.5 text-right"
+            :class="editTooShort && editText.trim() ? 'text-bad' : 'text-text-faint'">
+            {{ editWords }} {{ editWords === 1 ? 'word' : 'words' }}<template v-if="minDescriptionWords"> · minimum {{ minDescriptionWords }}</template>
+          </div>
         </div>
         <div v-if="editing?.state === 'confirmed'" class="text-[12px] text-text-faint">
           Only the description can be changed. To move an approved side meeting to another room or
@@ -326,8 +331,12 @@ const editRef = ref<HTMLTextAreaElement | null>(null)
 // place; only an approved one needs the change signed off.
 const needsApproval = computed(() => editing.value?.state === 'confirmed')
 
+const editWords = computed(() => countWords(editText.value))
+const minDescriptionWords = computed(() => meeting.value?.minDescriptionWords ?? 0)
+const editTooShort = computed(() => editWords.value < minDescriptionWords.value)
+
 const canSubmitEdit = computed(() => {
-  if (savingEdit.value || !editText.value.trim()) return false
+  if (savingEdit.value || !editText.value.trim() || editTooShort.value) return false
   // Nothing to review if the text matches what is already proposed or live.
   const current = editing.value?.pendingDescription ?? editing.value?.description ?? ''
   return editText.value.trim() !== current.trim()

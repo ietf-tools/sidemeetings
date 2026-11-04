@@ -2,6 +2,11 @@ import { db } from '../db/index.js'
 import { meetings } from '../db/schema.js'
 import { eq, desc, sql } from 'drizzle-orm'
 
+/** @param {unknown} v */
+function isValidWordMinimum(v) {
+  return Number.isInteger(v) && v >= 0
+}
+
 export default async function meetingsRoutes(fastify) {
   // ── GET /api/meetings/ ────────────────────────────────────────────────────
   // All meetings with room and booking counts. Admin only.
@@ -26,6 +31,7 @@ export default async function meetingsRoutes(fastify) {
           buffer: meetings.buffer,
           minNotice: meetings.minNotice,
           supportUntil: meetings.supportUntil,
+          minDescriptionWords: meetings.minDescriptionWords,
           createdAt: meetings.createdAt,
           updatedAt: meetings.updatedAt,
           roomCount: sql`(SELECT COUNT(*) FROM rooms WHERE rooms.meeting_id = meetings.id)`.mapWith(
@@ -62,13 +68,17 @@ export default async function meetingsRoutes(fastify) {
         allowRequestsFrom,
         buffer,
         minNotice,
-        supportUntil
+        supportUntil,
+        minDescriptionWords
       } = request.body
 
       if (!num || !city || !country || !venue || !timezone || !startDate || !endDate) {
         return reply.badRequest(
           'Missing required fields: num, city, country, venue, timezone, startDate, endDate'
         )
+      }
+      if (minDescriptionWords != null && !isValidWordMinimum(minDescriptionWords)) {
+        return reply.badRequest('minDescriptionWords must be a non-negative integer')
       }
 
       const [meeting] = await db
@@ -84,7 +94,8 @@ export default async function meetingsRoutes(fastify) {
           allowRequestsFrom: allowRequestsFrom ? new Date(allowRequestsFrom) : null,
           buffer: buffer ?? 15,
           minNotice: minNotice ?? 60,
-          supportUntil: supportUntil ?? 1080
+          supportUntil: supportUntil ?? 1080,
+          minDescriptionWords: minDescriptionWords ?? 10
         })
         .returning()
 
@@ -143,7 +154,8 @@ export default async function meetingsRoutes(fastify) {
         allowRequestsFrom,
         buffer,
         minNotice,
-        supportUntil
+        supportUntil,
+        minDescriptionWords
       } = request.body
 
       const updateData = {
@@ -182,6 +194,12 @@ export default async function meetingsRoutes(fastify) {
       }
       if (supportUntil !== undefined) {
         updateData.supportUntil = supportUntil ?? 0
+      }
+      if (minDescriptionWords !== undefined) {
+        if (minDescriptionWords !== null && !isValidWordMinimum(minDescriptionWords)) {
+          return reply.badRequest('minDescriptionWords must be a non-negative integer')
+        }
+        updateData.minDescriptionWords = minDescriptionWords ?? 0
       }
 
       const [updated] = await db
