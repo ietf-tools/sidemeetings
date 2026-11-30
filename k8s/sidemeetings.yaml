@@ -17,6 +17,7 @@ spec:
         appclass: light
         workload: app
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
       containers:
