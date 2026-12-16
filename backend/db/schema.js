@@ -72,10 +72,20 @@ export const rooms = pgTable(
     availability: jsonb('availability').notNull().default([[], [], [], [], []]),
     videoLinkUrl: varchar('video_link_url', { length: 2048 }),
     videoLinkName: varchar('video_link_name', { length: 255 }).default('Webex'),
+    // Private rooms are hidden from the public schedule, calendar feed and API.
+    // They're only reachable at /<meeting num>/<slug>, optionally behind a
+    // passcode, and their bookings are auto-approved with no buffer/min notice.
+    isPrivate: boolean('is_private').notNull().default(false),
+    // Shared access code (not a personal credential), kept readable so admins
+    // can look it up and re-share it. Null/empty = no passcode.
+    passcode: varchar('passcode', { length: 255 }),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow()
   },
-  (table) => [index('rooms_meeting_id_idx').on(table.meetingId)]
+  (table) => [
+    index('rooms_meeting_id_idx').on(table.meetingId),
+    index('rooms_meeting_id_slug_idx').on(table.meetingId, table.slug)
+  ]
 )
 
 // ─── Users ────────────────────────────────────────────────────────────────────

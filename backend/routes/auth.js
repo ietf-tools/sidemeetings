@@ -162,6 +162,16 @@ function registerOidcRoutes(fastify, config) {
     const state = randomBytes(16).toString('hex')
     request.session.oauthState = `${name}:${state}`
 
+    // Where to send the user after signing in (e.g. back to a private room
+    // page). Only same-site relative paths are accepted, to avoid an open
+    // redirect.
+    const { returnTo } = request.query
+    if (typeof returnTo === 'string' && /^\/(?![/\\])[^\s\\]*$/.test(returnTo)) {
+      request.session.returnTo = returnTo
+    } else {
+      delete request.session.returnTo
+    }
+
     const params = new URLSearchParams({
       response_type: 'code',
       client_id: clientId,
@@ -288,6 +298,9 @@ function registerOidcRoutes(fastify, config) {
     request.session.isAdmin = user.isAdmin
     request.session.email = user.email
 
-    return reply.redirect(`${FRONTEND_URL}/admin`)
+    const returnTo = request.session.returnTo
+    delete request.session.returnTo
+
+    return reply.redirect(`${FRONTEND_URL}${returnTo || '/admin'}`)
   })
 }

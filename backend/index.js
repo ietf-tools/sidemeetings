@@ -24,6 +24,7 @@ import usersRoutes from './routes/users.js'
 import settingsRoutes from './routes/settings.js'
 import publicRoutes from './routes/public.js'
 import calendarRoutes from './routes/calendar.js'
+import privateRoomsRoutes from './routes/privateRooms.js'
 import { invalidatePublicCache } from './lib/cache.js'
 
 const isProd = process.env.NODE_ENV === 'production'
@@ -171,6 +172,8 @@ await fastify.register(usersRoutes, { prefix: '/api/users' })
 await fastify.register(settingsRoutes, { prefix: '/api/settings' })
 
 await fastify.register(publicRoutes, { prefix: '/api/public' })
+
+await fastify.register(privateRoomsRoutes, { prefix: '/api/private' })
 
 await fastify.register(calendarRoutes, { prefix: '/calendar' })
 

@@ -100,7 +100,14 @@ export default async function calendarRoutes(fastify) {
           })
           .from(bookings)
           .innerJoin(rooms, eq(bookings.roomId, rooms.id))
-          .where(and(eq(bookings.meetingId, meeting.id), eq(bookings.state, 'confirmed')))
+          .where(
+            and(
+              eq(bookings.meetingId, meeting.id),
+              eq(bookings.state, 'confirmed'),
+              // Private-room bookings never appear in the public feed.
+              eq(rooms.isPrivate, false)
+            )
+          )
           .orderBy(bookings.startsAt)
 
         const calName = `IETF ${meeting.num} Side Meetings`

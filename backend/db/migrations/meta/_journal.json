@@ -36,6 +36,13 @@
       "when": 1793769366969,
       "tag": "0004_gorgeous_felicia_hardy",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797409707407,
+      "tag": "0005_private_rooms",
+      "breakpoints": true
     }
   ]
 }

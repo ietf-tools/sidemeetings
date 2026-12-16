@@ -148,7 +148,7 @@ export default async function publicRoutes(fastify) {
             availability: rooms.availability
           })
           .from(rooms)
-          .where(eq(rooms.meetingId, meeting.id))
+          .where(and(eq(rooms.meetingId, meeting.id), eq(rooms.isPrivate, false)))
           .orderBy(rooms.name)
 
         const bookingRows = await db
@@ -173,7 +173,13 @@ export default async function publicRoutes(fastify) {
           .from(bookings)
           .innerJoin(rooms, eq(bookings.roomId, rooms.id))
           .innerJoin(users, eq(bookings.organizerId, users.id))
-          .where(and(eq(bookings.meetingId, meeting.id), eq(bookings.state, 'confirmed')))
+          .where(
+            and(
+              eq(bookings.meetingId, meeting.id),
+              eq(bookings.state, 'confirmed'),
+              eq(rooms.isPrivate, false)
+            )
+          )
           .orderBy(bookings.startsAt)
 
         return { meeting, rooms: meetingRooms, bookings: bookingRows }
@@ -273,7 +279,7 @@ export default async function publicRoutes(fastify) {
           videoLinkName: rooms.videoLinkName
         })
         .from(rooms)
-        .where(eq(rooms.meetingId, id))
+        .where(and(eq(rooms.meetingId, id), eq(rooms.isPrivate, false)))
         .orderBy(rooms.name)
 
       return meetingRooms
@@ -300,7 +306,11 @@ export default async function publicRoutes(fastify) {
         return reply.badRequest('duration must be a positive integer (minutes)')
       }
 
-      const [room] = await db.select().from(rooms).where(eq(rooms.id, id)).limit(1)
+      const [room] = await db
+        .select()
+        .from(rooms)
+        .where(and(eq(rooms.id, id), eq(rooms.isPrivate, false)))
+        .limit(1)
 
       if (!room) {
         return reply.notFound('Room not found')
@@ -370,7 +380,7 @@ export default async function publicRoutes(fastify) {
         })
         .from(bookings)
         .innerJoin(rooms, eq(bookings.roomId, rooms.id))
-        .where(eq(bookings.organizerId, userId))
+        .where(and(eq(bookings.organizerId, userId), eq(rooms.isPrivate, false)))
         .orderBy(desc(bookings.startsAt))
 
       return myBookings
@@ -412,7 +422,9 @@ export default async function publicRoutes(fastify) {
         })
         .from(bookings)
         .innerJoin(rooms, eq(bookings.roomId, rooms.id))
-        .where(and(eq(bookings.id, id), eq(bookings.organizerId, userId)))
+        .where(
+          and(eq(bookings.id, id), eq(bookings.organizerId, userId), eq(rooms.isPrivate, false))
+        )
         .limit(1)
 
       if (!booking) {

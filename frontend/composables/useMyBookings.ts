@@ -3,6 +3,9 @@ interface MyBooking {
   roomId: string
   roomName: string
   roomColor: string
+  // Private rooms: auto-approved, reachable at /<meeting num>/<roomSlug>.
+  roomIsPrivate: boolean
+  roomSlug: string | null
   title: string
   description: string | null
   // Proposed description waiting on admin approval; null when none is pending.

@@ -1,6 +1,6 @@
 import { db } from '../db/index.js'
 import { bookings, meetings, rooms, users, activityLog } from '../db/schema.js'
-import { eq, and, or, ilike, desc, sql } from 'drizzle-orm'
+import { eq, and, ilike, desc, sql } from 'drizzle-orm'
 import {
   sendBookingPending,
   sendApproverNotification,
@@ -10,195 +10,15 @@ import {
   sendBookingCancelled,
   sendCancellationApproverNotification
 } from '../lib/email.js'
-import { countWords } from '../lib/words.js'
-
-/**
- * Error message when a description is shorter than the meeting's minimum word
- * count, or null when it's long enough (or the meeting sets no minimum).
- * @param {string | null | undefined} description
- * @param {number} minWords
- * @returns {string | null}
- */
-function descriptionTooShort(description, minWords) {
-  if (!minWords || countWords(description) >= minWords) return null
-  return `The description must be at least ${minWords} words long`
-}
-
-/**
- * Load everything the email templates need for a booking: the booking itself
- * plus its organizer, room and meeting. Returns null if the booking is gone.
- * @param {string} id
- * @returns {Promise<{booking: object, organizer: object, room: object, meeting: object}|null>}
- */
-async function loadBookingContext(id) {
-  const [row] = await db
-    .select({
-      id: bookings.id,
-      title: bookings.title,
-      description: bookings.description,
-      pendingDescription: bookings.pendingDescription,
-      state: bookings.state,
-      isIrtf: bookings.isIrtf,
-      areas: bookings.areas,
-      coOrganizers: bookings.coOrganizers,
-      startsAt: bookings.startsAt,
-      duration: bookings.duration,
-      videoLinkUrl: bookings.videoLinkUrl,
-      organizerName: users.name,
-      organizerEmail: users.email,
-      roomName: rooms.name,
-      roomVideoLinkName: rooms.videoLinkName,
-      roomVideoLinkUrl: rooms.videoLinkUrl,
-      meetingNum: meetings.num,
-      meetingCity: meetings.city,
-      meetingCountry: meetings.country,
-      meetingVenue: meetings.venue,
-      meetingTimezone: meetings.timezone
-    })
-    .from(bookings)
-    .innerJoin(users, eq(bookings.organizerId, users.id))
-    .innerJoin(rooms, eq(bookings.roomId, rooms.id))
-    .innerJoin(meetings, eq(bookings.meetingId, meetings.id))
-    .where(eq(bookings.id, id))
-    .limit(1)
-
-  if (!row) return null
-
-  return {
-    booking: {
-      id: row.id,
-      title: row.title,
-      description: row.description,
-      pendingDescription: row.pendingDescription,
-      state: row.state,
-      isIrtf: row.isIrtf,
-      areas: row.areas,
-      coOrganizers: row.coOrganizers,
-      startsAt: row.startsAt,
-      duration: row.duration,
-      videoLinkUrl: row.videoLinkUrl
-    },
-    organizer: { name: row.organizerName, email: row.organizerEmail },
-    room: {
-      name: row.roomName,
-      videoLinkName: row.roomVideoLinkName,
-      videoLinkUrl: row.roomVideoLinkUrl
-    },
-    meeting: {
-      num: row.meetingNum,
-      city: row.meetingCity,
-      country: row.meetingCountry,
-      venue: row.meetingVenue,
-      timezone: row.meetingTimezone
-    }
-  }
-}
-
-/**
- * Check whether a proposed booking conflicts with existing bookings.
- * A conflict occurs when the proposed slot overlaps any existing (pending/confirmed) booking
- * in the same room, accounting for the meeting's buffer time.
- *
- * @param {string} roomId
- * @param {Date|string} startsAt
- * @param {number} duration  - minutes
- * @param {number} buffer    - minutes
- * @param {string|null} excludeBookingId - ignore this booking (for edits)
- * @returns {Promise<boolean>}
- */
-async function hasConflict(roomId, startsAt, duration, buffer, excludeBookingId = null) {
-  const startTs = new Date(startsAt)
-  const endTs = new Date(startTs.getTime() + duration * 60_000)
-  const bufferMs = buffer * 60_000
-
-  const bufferedStart = new Date(startTs.getTime() - bufferMs)
-  const bufferedEnd = new Date(endTs.getTime() + bufferMs)
-
-  // Find any booking in the same room whose interval overlaps our buffered window.
-  const conditions = [
-    eq(bookings.roomId, roomId),
-    or(eq(bookings.state, 'pending'), eq(bookings.state, 'confirmed')),
-    // existing booking starts before our buffered end AND ends after our buffered start
-    sql`${bookings.startsAt} < ${bufferedEnd.toISOString()}`,
-    sql`${bookings.endsAt} > ${bufferedStart.toISOString()}`
-  ]
-
-  if (excludeBookingId) {
-    conditions.push(sql`${bookings.id} != ${excludeBookingId}`)
-  }
-
-  const conflicts = await db
-    .select({ id: bookings.id })
-    .from(bookings)
-    .where(and(...conditions))
-    .limit(1)
-
-  return conflicts.length > 0
-}
-
-/**
- * Whether a meeting is currently accepting side-meeting requests: between its
- * submission open date and the end of the meeting (in the meeting's time zone).
- * @param {object} meeting
- * @returns {boolean}
- */
-function withinSubmissionWindow(meeting) {
-  if (!meeting.allowRequestsFrom) return false
-  try {
-    const now = Temporal.Now.instant()
-    const opensAtIso =
-      meeting.allowRequestsFrom instanceof Date
-        ? meeting.allowRequestsFrom.toISOString()
-        : meeting.allowRequestsFrom
-    if (Temporal.Instant.compare(now, Temporal.Instant.from(opensAtIso)) < 0) return false
-    const endInstant = Temporal.PlainDate.from(meeting.endDate)
-      .toZonedDateTime({
-        timeZone: meeting.timezone || 'UTC',
-        plainTime: Temporal.PlainTime.from('23:59:59')
-      })
-      .toInstant()
-    return Temporal.Instant.compare(now, endInstant) <= 0
-  } catch {
-    return false
-  }
-}
-
-/**
- * Whether a requested start time is at or after the meeting's minimum-notice
- * cutoff (now + meeting.minNotice). Rejects slots in the past or too soon.
- * @param {object} meeting
- * @param {string|Date} startsAt
- * @returns {boolean}
- */
-function meetsMinNotice(meeting, startsAt) {
-  try {
-    const cutoff = Temporal.Now.instant().add({ minutes: meeting.minNotice ?? 0 })
-    const startInstant = Temporal.Instant.from(
-      startsAt instanceof Date ? startsAt.toISOString() : startsAt
-    )
-    return Temporal.Instant.compare(startInstant, cutoff) >= 0
-  } catch {
-    return false
-  }
-}
-
-/**
- * Whether a booking's start time has passed. Organizers may not cancel or amend
- * a side meeting once it is under way; admins still can.
- * @param {string|Date} startsAt
- * @returns {boolean}
- */
-function hasStarted(startsAt) {
-  try {
-    const startInstant = Temporal.Instant.from(
-      startsAt instanceof Date ? startsAt.toISOString() : startsAt
-    )
-    return Temporal.Instant.compare(Temporal.Now.instant(), startInstant) >= 0
-  } catch {
-    // An unreadable timestamp shouldn't lock the organizer out.
-    return false
-  }
-}
+import {
+  descriptionTooShort,
+  loadBookingContext,
+  hasConflict,
+  withinSubmissionWindow,
+  meetsMinNotice,
+  hasStarted,
+  meetingRulesForRoom
+} from '../lib/bookingRules.js'
 
 export default async function bookingsRoutes(fastify) {
   // ── GET /api/meetings/:meetingId/bookings ─────────────────────────────────
@@ -238,6 +58,7 @@ export default async function bookingsRoutes(fastify) {
           meetingId: bookings.meetingId,
           roomId: bookings.roomId,
           roomName: rooms.name,
+          roomIsPrivate: rooms.isPrivate,
           organizerId: bookings.organizerId,
           organizerName: users.name,
           organizerEmail: users.email,
@@ -315,11 +136,14 @@ export default async function bookingsRoutes(fastify) {
         return reply.badRequest(tooShort)
       }
 
-      // Verify the room exists and belongs to this meeting.
+      // Verify the room exists and belongs to this meeting. Private rooms are
+      // booked through their own passcode-checked route (routes/privateRooms.js).
       const [room] = await db
         .select()
         .from(rooms)
-        .where(and(eq(rooms.id, roomId), eq(rooms.meetingId, meetingId)))
+        .where(
+          and(eq(rooms.id, roomId), eq(rooms.meetingId, meetingId), eq(rooms.isPrivate, false))
+        )
         .limit(1)
 
       if (!room) {
@@ -432,7 +256,12 @@ export default async function bookingsRoutes(fastify) {
         return reply.notFound('Room not found in this meeting')
       }
 
-      const conflict = await hasConflict(roomId, startsAt, duration, meeting.buffer)
+      const conflict = await hasConflict(
+        roomId,
+        startsAt,
+        duration,
+        meetingRulesForRoom(room, meeting).buffer
+      )
       if (conflict) {
         return reply.conflict('The requested time slot conflicts with an existing booking')
       }
@@ -654,6 +483,10 @@ export default async function bookingsRoutes(fastify) {
           roomId: bookings.roomId,
           roomName: rooms.name,
           roomColor: rooms.color,
+          // Private-room bookings are auto-approved and link back to the room's
+          // own page (/<num>/<slug>) rather than the public schedule.
+          roomIsPrivate: rooms.isPrivate,
+          roomSlug: sql`CASE WHEN ${rooms.isPrivate} THEN ${rooms.slug} END`,
           title: bookings.title,
           description: bookings.description,
           pendingDescription: bookings.pendingDescription,
@@ -698,6 +531,7 @@ export default async function bookingsRoutes(fastify) {
           meetingId: bookings.meetingId,
           roomId: bookings.roomId,
           roomName: rooms.name,
+          roomIsPrivate: rooms.isPrivate,
           organizerId: bookings.organizerId,
           organizerName: users.name,
           organizerEmail: users.email,
@@ -851,8 +685,23 @@ export default async function bookingsRoutes(fastify) {
         .where(eq(meetings.id, existing.meetingId))
         .limit(1)
 
+      const [newRoom] = await db
+        .select({ id: rooms.id, isPrivate: rooms.isPrivate })
+        .from(rooms)
+        .where(and(eq(rooms.id, newRoomId), eq(rooms.meetingId, existing.meetingId)))
+        .limit(1)
+      if (!newRoom) {
+        return reply.notFound('Room not found in this meeting')
+      }
+
       if (roomId !== undefined || startsAt !== undefined || duration !== undefined) {
-        const conflict = await hasConflict(newRoomId, newStartsAt, newDuration, meeting.buffer, id)
+        const conflict = await hasConflict(
+          newRoomId,
+          newStartsAt,
+          newDuration,
+          meetingRulesForRoom(newRoom, meeting).buffer,
+          id
+        )
         if (conflict) {
           return reply.conflict('The updated time slot conflicts with an existing booking')
         }
@@ -997,10 +846,12 @@ export default async function bookingsRoutes(fastify) {
           organizerId: bookings.organizerId,
           description: bookings.description,
           startsAt: bookings.startsAt,
-          minDescriptionWords: meetings.minDescriptionWords
+          minDescriptionWords: meetings.minDescriptionWords,
+          roomIsPrivate: rooms.isPrivate
         })
         .from(bookings)
         .innerJoin(meetings, eq(bookings.meetingId, meetings.id))
+        .innerJoin(rooms, eq(bookings.roomId, rooms.id))
         .where(eq(bookings.id, id))
         .limit(1)
 
@@ -1029,7 +880,8 @@ export default async function bookingsRoutes(fastify) {
       // always allowed, even if it predates the meeting's minimum.
       const isWithdrawal =
         existing.state === 'confirmed' && next === (existing.description ?? '').trim()
-      if (!isAdmin && !isWithdrawal) {
+      // Private rooms have no minimum description length.
+      if (!isAdmin && !isWithdrawal && !existing.roomIsPrivate) {
         const tooShort = descriptionTooShort(next, existing.minDescriptionWords)
         if (tooShort) {
           return reply.badRequest(tooShort)
@@ -1038,8 +890,9 @@ export default async function bookingsRoutes(fastify) {
 
       // Still awaiting the initial decision: apply the edit directly, no
       // separate review step (and no extra approver email — the request is
-      // already in their queue).
-      if (existing.state === 'pending') {
+      // already in their queue). Private rooms have no approvals at all, so
+      // their edits always apply directly.
+      if (existing.state === 'pending' || existing.roomIsPrivate) {
         const [updated] = await db
           .update(bookings)
           .set({
@@ -1262,7 +1115,8 @@ export default async function bookingsRoutes(fastify) {
         .then((ctx) => {
           if (!ctx) return
           sendBookingCancelled(ctx, request.log)
-          sendCancellationApproverNotification(ctx, request.log)
+          // Private rooms have no approvers involved.
+          if (!ctx.room.isPrivate) sendCancellationApproverNotification(ctx, request.log)
         })
         .catch((err) => request.log.error({ err }, 'cancellation notifications failed'))
 

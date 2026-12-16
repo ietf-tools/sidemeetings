@@ -55,7 +55,14 @@
                 <span
                   class="w-2.5 h-2.5 rounded-full flex-shrink-0"
                   :style="{ background: roomColorHex(b.roomColor) }"></span>
-                {{ b.roomName }}
+                <NuxtLink
+                  v-if="b.roomIsPrivate && b.roomSlug && meeting"
+                  :to="`/${meeting.num}/${b.roomSlug}`"
+                  class="hover:text-text inline-flex items-center gap-1"
+                  title="Open the private room page">
+                  {{ b.roomName }} <Lock class="w-3 h-3 text-warn" />
+                </NuxtLink>
+                <template v-else>{{ b.roomName }}</template>
               </span>
               <span class="text-text-faint">·</span>
               <span class="inline-flex items-center gap-1.5">
@@ -170,7 +177,7 @@
     <AdminModal
       v-model="editOpen"
       title="Edit description"
-      :subtitle="needsApproval ? 'Changes are reviewed before they go live' : 'Applied to your pending request right away'"
+      :subtitle="needsApproval ? 'Changes are reviewed before they go live' : editing?.roomIsPrivate ? 'Applied right away' : 'Applied to your pending request right away'"
       size="lg">
       <div class="px-4 sm:px-6 py-5 flex flex-col gap-3.5">
         <div
@@ -187,7 +194,10 @@
           v-else
           class="flex items-start gap-3 p-3.5 rounded-xl border border-border-strong bg-s2">
           <Info class="w-4 h-4 text-text-dim flex-shrink-0 mt-0.5" />
-          <p class="text-[12.5px] text-text-dim leading-relaxed">
+          <p v-if="editing?.roomIsPrivate" class="text-[12.5px] text-text-dim leading-relaxed">
+            This side meeting is in a private room, so your new description takes effect immediately.
+          </p>
+          <p v-else class="text-[12.5px] text-text-dim leading-relaxed">
             This request is still awaiting review, so your new description takes effect immediately —
             the approver will see this version.
           </p>
@@ -252,7 +262,7 @@
 </template>
 
 <script setup lang="ts">
-import { Users, Pencil, X, Hourglass, TriangleAlert, Info } from '@lucide/vue'
+import { Users, Pencil, X, Hourglass, TriangleAlert, Info, Lock } from '@lucide/vue'
 import type { MyBooking } from '~/composables/useMyBookings'
 
 const props = defineProps<{
@@ -328,11 +338,17 @@ const savingEdit = ref(false)
 const editRef = ref<HTMLTextAreaElement | null>(null)
 
 // A pending request hasn't been reviewed yet, so its description is edited in
-// place; only an approved one needs the change signed off.
-const needsApproval = computed(() => editing.value?.state === 'confirmed')
+// place; only an approved one needs the change signed off. Private rooms have
+// no approvals, so their edits always apply directly.
+const needsApproval = computed(
+  () => editing.value?.state === 'confirmed' && !editing.value?.roomIsPrivate
+)
 
 const editWords = computed(() => countWords(editText.value))
-const minDescriptionWords = computed(() => meeting.value?.minDescriptionWords ?? 0)
+// Private rooms have no minimum description length.
+const minDescriptionWords = computed(() =>
+  editing.value?.roomIsPrivate ? 0 : meeting.value?.minDescriptionWords ?? 0
+)
 const editTooShort = computed(() => editWords.value < minDescriptionWords.value)
 
 const canSubmitEdit = computed(() => {

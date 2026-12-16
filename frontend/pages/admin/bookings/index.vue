@@ -16,6 +16,21 @@
           {{ tab.label }}
           <span class="font-mono text-[11.5px] opacity-60">{{ tab.count }}</span>
         </button>
+        <span class="w-px self-stretch my-1 mx-1 bg-border"></span>
+        <button
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-semibold border transition-colors"
+          :class="
+            showPrivate
+              ? 'bg-accent-weak text-accent border-accent'
+              : 'bg-surface text-text-dim border-border hover:text-text'
+          "
+          :title="showPrivate ? 'Hide private room bookings' : 'Show private room bookings'"
+          @click="showPrivate = !showPrivate">
+          <Eye v-if="showPrivate" class="w-3.5 h-3.5" />
+          <EyeOff v-else class="w-3.5 h-3.5" />
+          Private rooms
+          <span class="font-mono text-[11.5px] opacity-60">{{ privateCount }}</span>
+        </button>
       </div>
       <div class="flex items-center gap-2 w-full max-w-[460px]">
         <div class="relative flex items-center flex-1">
@@ -126,6 +141,7 @@
                     class="w-2.5 h-2.5 rounded-full flex-shrink-0"
                     :style="{ background: roomColor(b.roomId) }"></span>
                   {{ b.roomName }}
+                  <Lock v-if="b.roomIsPrivate" class="w-3 h-3 text-warn flex-shrink-0" title="Private room" />
                 </span>
               </td>
               <td class="px-4 py-3.5 whitespace-nowrap">
@@ -291,7 +307,7 @@
           <div>
             <label class="form-label">Room</label>
             <select v-model="createForm.roomId" class="form-input">
-              <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.name }}</option>
+              <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.name }}{{ r.isPrivate ? ' (private)' : '' }}</option>
             </select>
           </div>
           <div>
@@ -451,7 +467,10 @@ import {
   ChevronRight,
   MoreHorizontal,
   FileUp,
-  Hourglass
+  Hourglass,
+  Lock,
+  Eye,
+  EyeOff
 } from '@lucide/vue'
 
 definePageMeta({ layout: 'default', middleware: ['auth', 'admin'] })
@@ -471,6 +490,12 @@ const bookings = ref<any[]>([])
 const rooms = ref<any[]>([])
 const search = ref('')
 const activeFilter = ref((route.query.filter as string) || 'all')
+// Private-room bookings are auto-approved and kept out of the way by default.
+const showPrivate = ref(route.query.private === '1')
+const privateCount = computed(() => bookings.value.filter((b) => b.roomIsPrivate).length)
+const visibleBookings = computed(() =>
+  showPrivate.value ? bookings.value : bookings.value.filter((b) => !b.roomIsPrivate)
+)
 
 // Create-booking dialog state
 const createOpen = ref(false)
@@ -677,31 +702,31 @@ async function runImport() {
 }
 
 const tabs = computed(() => [
-  { key: 'all', label: 'All', count: bookings.value.length },
+  { key: 'all', label: 'All', count: visibleBookings.value.length },
   {
     key: 'pending',
     label: 'Pending',
-    count: bookings.value.filter((b) => b.state === 'pending').length
+    count: visibleBookings.value.filter((b) => b.state === 'pending').length
   },
   {
     key: 'confirmed',
     label: 'Approved',
-    count: bookings.value.filter((b) => b.state === 'confirmed').length
+    count: visibleBookings.value.filter((b) => b.state === 'confirmed').length
   },
   {
     key: 'rejected',
     label: 'Rejected',
-    count: bookings.value.filter((b) => b.state === 'rejected').length
+    count: visibleBookings.value.filter((b) => b.state === 'rejected').length
   },
   {
     key: 'cancelled',
     label: 'Cancelled',
-    count: bookings.value.filter((b) => b.state === 'cancelled').length
+    count: visibleBookings.value.filter((b) => b.state === 'cancelled').length
   }
 ])
 
 const filteredBookings = computed(() => {
-  let list = bookings.value
+  let list = visibleBookings.value
   if (activeFilter.value !== 'all') {
     list = list.filter((b) => b.state === activeFilter.value)
   }

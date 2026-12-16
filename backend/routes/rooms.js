@@ -1,19 +1,52 @@
 import { db } from '../db/index.js'
 import { rooms, meetings, bookings } from '../db/schema.js'
-import { eq, and, or } from 'drizzle-orm'
+import { eq, and, or, ne } from 'drizzle-orm'
 import { calculateAvailableSlots, summarizeRoomUsage } from '../lib/slots.js'
+import { meetingRulesForRoom, slugify } from '../lib/bookingRules.js'
 
 /**
- * Generate a URL-safe slug from a name string.
- * @param {string} name
- * @returns {string}
+ * Normalise and validate the private-room fields of a create/update payload.
+ * Private rooms need a slug (they're addressed by /<meeting num>/<slug>) that is
+ * unique among the meeting's private rooms.
+ *
+ * @param {object} opts
+ * @param {string} opts.meetingId
+ * @param {boolean} opts.isPrivate
+ * @param {string|undefined|null} opts.slug - requested slug (normalised here)
+ * @param {string|undefined|null} opts.name - fallback source for the slug
+ * @param {string|null} [opts.excludeRoomId] - the room being edited
+ * @returns {Promise<{ error: string } | { slug: string }>}
  */
-function slugify(name) {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+async function resolvePrivateSlug({ meetingId, isPrivate, slug, name, excludeRoomId = null }) {
+  const normalized = slugify(slug || name || '')
+  if (!isPrivate) return { slug: normalized }
+  if (!normalized) {
+    return { error: 'A URL slug is required for private rooms' }
+  }
+  const clashes = await db
+    .select({ id: rooms.id })
+    .from(rooms)
+    .where(
+      and(
+        eq(rooms.meetingId, meetingId),
+        eq(rooms.slug, normalized),
+        eq(rooms.isPrivate, true),
+        excludeRoomId ? ne(rooms.id, excludeRoomId) : undefined
+      )
+    )
+    .limit(1)
+  if (clashes.length) {
+    return {
+      error: `Another private room in this meeting already uses the URL slug "${normalized}"`
+    }
+  }
+  return { slug: normalized }
+}
+
+/** Trimmed passcode, or null when blank. */
+function normalizePasscode(passcode) {
+  const value = typeof passcode === 'string' ? passcode.trim() : ''
+  return value || null
 }
 
 export default async function roomsRoutes(fastify) {
@@ -45,6 +78,8 @@ export default async function roomsRoutes(fastify) {
           availability: rooms.availability,
           videoLinkUrl: rooms.videoLinkUrl,
           videoLinkName: rooms.videoLinkName,
+          isPrivate: rooms.isPrivate,
+          passcode: rooms.passcode,
           createdAt: rooms.createdAt,
           updatedAt: rooms.updatedAt
         })
@@ -77,7 +112,8 @@ export default async function roomsRoutes(fastify) {
 
       return rows.map((room) => {
         const roomBookings = byRoom.get(room.id) || []
-        const usage = summarizeRoomUsage(room, meeting, roomBookings, meeting.buffer)
+        const rules = meetingRulesForRoom(room, meeting)
+        const usage = summarizeRoomUsage(room, rules, roomBookings, rules.buffer)
         return {
           ...room,
           bookingCount: roomBookings.length,
@@ -117,11 +153,18 @@ export default async function roomsRoutes(fastify) {
         color,
         availability,
         videoLinkUrl,
-        videoLinkName
+        videoLinkName,
+        isPrivate,
+        passcode
       } = request.body
 
       if (!name) {
         return reply.badRequest('name is required')
+      }
+
+      const resolved = await resolvePrivateSlug({ meetingId, isPrivate: !!isPrivate, slug, name })
+      if (resolved.error) {
+        return reply.badRequest(resolved.error)
       }
 
       const [room] = await db
@@ -129,13 +172,15 @@ export default async function roomsRoutes(fastify) {
         .values({
           meetingId,
           name,
-          slug: slug || slugify(name),
+          slug: resolved.slug,
           description: description ?? null,
           capacity: capacity ?? 0,
           color: color ?? 'sky',
           availability: availability ?? [[], [], [], [], []],
           videoLinkUrl: videoLinkUrl ?? null,
-          videoLinkName: videoLinkName ?? 'Webex'
+          videoLinkName: videoLinkName ?? 'Webex',
+          isPrivate: !!isPrivate,
+          passcode: isPrivate ? normalizePasscode(passcode) : null
         })
         .returning()
 
@@ -173,13 +218,9 @@ export default async function roomsRoutes(fastify) {
     async (request, reply) => {
       const { id } = request.params
 
-      const existing = await db
-        .select({ id: rooms.id })
-        .from(rooms)
-        .where(eq(rooms.id, id))
-        .limit(1)
+      const [existing] = await db.select().from(rooms).where(eq(rooms.id, id)).limit(1)
 
-      if (!existing.length) {
+      if (!existing) {
         return reply.notFound('Room not found')
       }
 
@@ -191,7 +232,9 @@ export default async function roomsRoutes(fastify) {
         color,
         availability,
         videoLinkUrl,
-        videoLinkName
+        videoLinkName,
+        isPrivate,
+        passcode
       } = request.body
 
       const updateData = { updatedAt: new Date() }
@@ -199,10 +242,34 @@ export default async function roomsRoutes(fastify) {
       if (name !== undefined) {
         updateData.name = name
       }
-      if (slug !== undefined) {
-        updateData.slug = slug
-      } else if (name !== undefined) {
-        updateData.slug = slugify(name)
+
+      // A private room's slug is its address, so it only changes when set
+      // explicitly; a regular room's slug follows its name as before.
+      const nextIsPrivate = isPrivate !== undefined ? !!isPrivate : existing.isPrivate
+      if (isPrivate !== undefined) {
+        updateData.isPrivate = nextIsPrivate
+      }
+      if (
+        slug !== undefined ||
+        (nextIsPrivate && !existing.isPrivate) ||
+        (name !== undefined && !nextIsPrivate)
+      ) {
+        const resolved = await resolvePrivateSlug({
+          meetingId: existing.meetingId,
+          isPrivate: nextIsPrivate,
+          slug: slug !== undefined ? slug : nextIsPrivate ? existing.slug : undefined,
+          name: name ?? existing.name,
+          excludeRoomId: id
+        })
+        if (resolved.error) {
+          return reply.badRequest(resolved.error)
+        }
+        updateData.slug = resolved.slug
+      }
+      if (!nextIsPrivate) {
+        updateData.passcode = null
+      } else if (passcode !== undefined) {
+        updateData.passcode = normalizePasscode(passcode)
       }
       if (description !== undefined) {
         updateData.description = description
@@ -277,7 +344,9 @@ export default async function roomsRoutes(fastify) {
 
       const [room] = await db.select().from(rooms).where(eq(rooms.id, id)).limit(1)
 
-      if (!room) {
+      // Private rooms are only exposed through their own (passcode-checked)
+      // routes; admins can still query them here.
+      if (!room || (room.isPrivate && !request.session.isAdmin)) {
         return reply.notFound('Room not found')
       }
 
@@ -310,7 +379,12 @@ export default async function roomsRoutes(fastify) {
           )
         )
 
-      const slots = calculateAvailableSlots(room, meeting, existingBookings, durationMin)
+      const slots = calculateAvailableSlots(
+        room,
+        meetingRulesForRoom(room, meeting),
+        existingBookings,
+        durationMin
+      )
 
       return { slots }
     }

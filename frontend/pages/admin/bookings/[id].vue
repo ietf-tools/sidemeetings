@@ -209,7 +209,7 @@
           <div>
             <label class="form-label">Room</label>
             <select v-model="form.roomId" class="form-input">
-              <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.name }}</option>
+              <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.name }}{{ r.isPrivate ? ' (private)' : '' }}</option>
             </select>
           </div>
           <div>
@@ -330,6 +330,11 @@
                   class="w-2.5 h-2.5 rounded-full flex-shrink-0"
                   :style="{ background: bookingRoomColor }"></span>
                 <span class="text-[13.5px] font-semibold text-text">{{ booking.roomName }}</span>
+                <span
+                  v-if="booking.roomIsPrivate"
+                  class="text-[10.5px] font-bold text-warn border border-warn/30 px-1.5 py-px rounded-full">
+                  Private
+                </span>
               </div>
             </div>
 

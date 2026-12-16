@@ -437,20 +437,26 @@ export async function sendBookingApproved(ctx, logger = console) {
     .filter(Boolean)
   const recipients = [ctx.organizer.email, ...coEmails].filter(Boolean)
 
-  const heading = 'Your side meeting has been approved'
-  const introHtml =
-    'Good news — your side meeting request has been <strong>approved</strong>. ' +
-    'The details are below, and a calendar invite (.ics) is attached so you can add it to your calendar.'
-  const introText =
-    'Good news — your side meeting request has been approved. ' +
-    'A calendar invite (.ics) is attached so you can add it to your calendar.'
+  // Private-room bookings are confirmed instantly, with no review step.
+  const isPrivate = !!ctx.room?.isPrivate
+  const heading = isPrivate ? 'Your side meeting is booked' : 'Your side meeting has been approved'
+  const introHtml = isPrivate
+    ? 'Your side meeting is <strong>confirmed</strong>. ' +
+      'The details are below, and a calendar invite (.ics) is attached so you can add it to your calendar.'
+    : 'Good news — your side meeting request has been <strong>approved</strong>. ' +
+      'The details are below, and a calendar invite (.ics) is attached so you can add it to your calendar.'
+  const introText = isPrivate
+    ? 'Your side meeting is confirmed. ' +
+      'A calendar invite (.ics) is attached so you can add it to your calendar.'
+    : 'Good news — your side meeting request has been approved. ' +
+      'A calendar invite (.ics) is attached so you can add it to your calendar.'
 
   return send(
     {
       from,
       replyTo,
       to: recipients,
-      subject: `Side meeting approved: ${ctx.booking.title}`,
+      subject: `${isPrivate ? 'Side meeting booked' : 'Side meeting approved'}: ${ctx.booking.title}`,
       html: layout({
         heading,
         intro: introHtml,

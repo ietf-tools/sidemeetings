@@ -20,6 +20,12 @@
                 class="w-2.5 h-2.5 rounded-full flex-shrink-0"
                 :style="{ background: roomColorHex(room.color) }"></span>
               <span class="truncate">{{ room.name }}</span>
+              <span
+                v-if="room.isPrivate"
+                class="inline-flex items-center gap-1 text-[10.5px] leading-none font-bold text-warn bg-s2 border border-warn/30 px-1.5 py-[3px] rounded-full flex-shrink-0">
+                <Lock class="w-3 h-3 flex-shrink-0" />
+                <span class="translate-y-px">Private</span>
+              </span>
             </div>
             <span
               class="font-mono text-[11px] text-text-dim bg-s2 px-2 py-0.5 rounded-full whitespace-nowrap flex-shrink-0">
@@ -29,6 +35,26 @@
           <p class="text-[12.5px] text-text-dim mt-2 leading-relaxed">
             {{ room.description || 'No description.' }}
           </p>
+          <div
+            v-if="room.isPrivate"
+            class="mt-2.5 flex items-center gap-2 rounded-lg bg-s2 border border-border px-2.5 py-1.5 text-[11.5px]">
+            <span class="font-mono text-text-dim truncate min-w-0" :title="privateRoomUrl(room.slug)">
+              {{ privateRoomPath(room.slug) }}
+            </span>
+            <button
+              class="text-text-dim hover:text-text flex-shrink-0 transition-colors"
+              title="Copy room URL"
+              @click.stop="copyRoomUrl(room)">
+              <Check v-if="copiedRoomId === room.id" class="w-3.5 h-3.5 text-ok" />
+              <Copy v-else class="w-3.5 h-3.5" />
+            </button>
+            <span
+              v-if="room.passcode"
+              class="ml-auto pl-2.5 border-l border-border inline-flex items-center gap-1 text-text-faint flex-shrink-0"
+              title="Passcode">
+              <KeyRound class="w-3 h-3" /> <span class="font-mono text-text-dim">{{ room.passcode }}</span>
+            </span>
+          </div>
           <div class="flex items-center gap-3.5 text-[12.5px] text-text-dim mt-2.5">
             <span>
               <b class="text-text">{{ room.bookingCount ?? 0 }}</b> booked ·
@@ -188,6 +214,55 @@
           <AdminColorPicker v-model="roomForm.color" :colors="ROOM_COLORS" />
         </div>
 
+        <!-- Private room -->
+        <div class="rounded-xl border border-border bg-s2 px-3.5 py-3">
+          <div
+            class="flex items-start gap-3 cursor-pointer"
+            @click="togglePrivate">
+            <div
+              class="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 mt-0.5 border transition-colors"
+              :class="roomForm.isPrivate ? 'bg-accent border-accent' : 'bg-surface border-border-strong'">
+              <Check v-if="roomForm.isPrivate" class="w-3 h-3" :stroke-width="3" style="color: var(--accent-text)" />
+            </div>
+            <div>
+              <div class="text-[13px] font-bold text-text flex items-center gap-1.5">
+                <Lock class="w-3.5 h-3.5" /> Private room
+              </div>
+              <div class="text-[11.5px] text-text-faint mt-0.5 leading-relaxed">
+                Hidden from the public schedule, calendar feed and API. Only reachable through its
+                own URL (and passcode, if set). Bookings are approved automatically, without area
+                selection, minimum notice or buffer between meetings.
+              </div>
+            </div>
+          </div>
+          <div v-if="roomForm.isPrivate" class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3.5">
+            <div>
+              <label class="form-label">URL slug *</label>
+              <div class="flex items-center rounded-lg border border-border-strong bg-surface overflow-hidden focus-within:border-accent">
+                <span class="pl-3 pr-0.5 text-[13px] font-mono text-text-faint whitespace-nowrap">/{{ meetingStore.viewingMeeting?.num }}/</span>
+                <input
+                  v-model="roomForm.slug"
+                  type="text"
+                  class="flex-1 min-w-0 bg-transparent py-2 pr-3 text-[13px] font-mono text-text outline-none"
+                  :placeholder="slugify(roomForm.name) || 'room-name'"
+                  @blur="roomForm.slug = slugify(roomForm.slug)" />
+              </div>
+            </div>
+            <div>
+              <label class="form-label">Passcode <span class="text-text-faint font-normal">· optional</span></label>
+              <input
+                v-model="roomForm.passcode"
+                type="text"
+                autocomplete="off"
+                class="form-input font-mono"
+                placeholder="Leave empty for no passcode" />
+            </div>
+            <div class="sm:col-span-2 text-[11.5px] text-text-faint -mt-1 break-all">
+              Room URL: <span class="font-mono text-text-dim">{{ privateRoomUrl(roomForm.slug || slugify(roomForm.name)) }}</span>
+            </div>
+          </div>
+        </div>
+
         <!-- Availability -->
         <div>
           <label class="form-label">
@@ -273,7 +348,7 @@
 </template>
 
 <script setup lang="ts">
-import { Plus, Pencil, Trash2, X } from '@lucide/vue'
+import { Plus, Pencil, Trash2, X, Lock, KeyRound, Copy, Check } from '@lucide/vue'
 
 definePageMeta({ layout: 'default', middleware: ['auth', 'admin'] })
 
@@ -347,8 +422,48 @@ const roomForm = reactive({
   description: '',
   videoLinkName: 'Webex',
   videoLinkUrl: '',
-  availability: [[], [], [], [], []] as { s: number; e: number }[][]
+  availability: [[], [], [], [], []] as { s: number; e: number }[][],
+  isPrivate: false,
+  slug: '',
+  passcode: ''
 })
+
+// ── Private rooms ───────────────────────────────────────────────────────────
+// Mirrors the backend's slugify (lib/bookingRules.js).
+function slugify(value: string) {
+  return (value || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+function privateRoomPath(slug: string) {
+  return `/${meetingStore.viewingMeeting?.num ?? ''}/${slug || ''}`
+}
+
+function privateRoomUrl(slug: string) {
+  const origin = import.meta.client ? window.location.origin : ''
+  return origin + privateRoomPath(slug)
+}
+
+function togglePrivate() {
+  roomForm.isPrivate = !roomForm.isPrivate
+  if (roomForm.isPrivate && !roomForm.slug) roomForm.slug = slugify(roomForm.name)
+}
+
+const copiedRoomId = ref<string | null>(null)
+async function copyRoomUrl(room: any) {
+  try {
+    await navigator.clipboard.writeText(privateRoomUrl(room.slug))
+    copiedRoomId.value = room.id
+    setTimeout(() => {
+      if (copiedRoomId.value === room.id) copiedRoomId.value = null
+    }, 1500)
+  } catch {
+    toast.show('Could not copy the URL', 'bad')
+  }
+}
 
 function roomColorHex(colorName: string) {
   return ROOM_COLORS.find((c) => c.name === colorName)?.hex || '#2dd4bf'
@@ -411,7 +526,10 @@ function openAddRoom() {
     description: '',
     videoLinkName: 'Webex',
     videoLinkUrl: '',
-    availability: [[], [], [], [], []]
+    availability: [[], [], [], [], []],
+    isPrivate: false,
+    slug: '',
+    passcode: ''
   })
   roomModalOpen.value = true
 }
@@ -429,7 +547,10 @@ function openEditRoom(room: any) {
     description: room.description || '',
     videoLinkName: room.videoLinkName || 'Webex',
     videoLinkUrl: room.videoLinkUrl || '',
-    availability: avail
+    availability: avail,
+    isPrivate: !!room.isPrivate,
+    slug: room.isPrivate ? room.slug || '' : '',
+    passcode: room.passcode || ''
   })
   roomModalOpen.value = true
 }
@@ -450,11 +571,16 @@ async function saveRoom() {
   }
   saving.value = true
   try {
-    const body = {
-      ...roomForm,
+    const { slug, passcode, ...rest } = roomForm
+    const body: Record<string, unknown> = {
+      ...rest,
       videoLinkUrl: roomForm.videoLinkUrl.trim() || null,
-      videoLinkName: roomForm.videoLinkName.trim() || 'Webex'
+      videoLinkName: roomForm.videoLinkName.trim() || 'Webex',
+      passcode: roomForm.isPrivate ? passcode.trim() || null : null
     }
+    // A regular room's slug follows its name (server-side); a private room's
+    // slug is its address, so send it explicitly.
+    if (roomForm.isPrivate) body.slug = slugify(slug) || slugify(roomForm.name)
     if (editingRoom.value) {
       await useApiFetch(`/rooms/${editingRoom.value.id}`, {
         method: 'PUT',
@@ -470,8 +596,8 @@ async function saveRoom() {
     }
     roomModalOpen.value = false
     await loadRooms()
-  } catch {
-    toast.show('Failed to save room', 'bad')
+  } catch (e: any) {
+    toast.show(e?.data?.message || 'Failed to save room', 'bad')
   } finally {
     saving.value = false
   }

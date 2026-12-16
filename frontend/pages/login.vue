@@ -16,7 +16,7 @@
 
       <!-- TEMPORARY: remove once the Datatracker OIDC provider is retired. -->
       <a
-        :href="config.public.apiUrl + '/auth/login2'"
+        :href="config.public.apiUrl + '/auth/login2' + returnQuery"
         class="btn-primary w-full flex items-center justify-center gap-2 py-3 text-base">
         <LogIn class="w-5 h-5" />
         Sign in with Datatracker
@@ -30,7 +30,7 @@
       <!-- END TEMPORARY -->
 
       <a
-        :href="config.public.apiUrl + '/auth/login'"
+        :href="config.public.apiUrl + '/auth/login' + returnQuery"
         class="btn-primary w-full flex items-center justify-center gap-2 py-3 text-base">
         <LogIn class="w-5 h-5" />
         Sign in with an IETF account
@@ -47,4 +47,14 @@ import { LogIn } from '@lucide/vue'
 definePageMeta({ layout: 'auth' })
 
 const config = useRuntimeConfig()
+const route = useRoute()
+
+// Optional page to come back to after signing in (e.g. a private room). The
+// backend only honours same-site relative paths.
+const returnQuery = computed(() => {
+  const r = route.query.returnTo
+  return typeof r === 'string' && r.startsWith('/') && !r.startsWith('//')
+    ? `?returnTo=${encodeURIComponent(r)}`
+    : ''
+})
 </script>
