@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/release/ietf-tools/sidemeetings.svg?style=flat&maxAge=300)](https://github.com/ietf-tools/sidemeetings/releases)
 [![License](https://img.shields.io/github/license/ietf-tools/sidemeetings)](https://github.com/ietf-tools/sidemeetings/blob/main/LICENSE)
-[![Node Version](https://img.shields.io/badge/node.js-26.x-green?logo=node.js&logoColor=white)](#prerequisites)
+![Node Version](https://img.shields.io/badge/node.js-26.x-green?logo=node.js&logoColor=white)
 
 ##### A fully featured side meetings management app for the IETF secretariat.
 
